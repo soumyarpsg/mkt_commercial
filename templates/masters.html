@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Master Data{% endblock %}
+{% block page_title %}Master Data{% endblock %}
+{% block content %}
+
+<div class="card-x fade-in">
+  <ul class="nav nav-pills mb-3 flex-wrap gap-1" id="masterTabs" style="font-size:12.5px">
+    <li class="nav-item"><button class="nav-link active" data-kind="regions">Regions</button></li>
+    <li class="nav-item"><button class="nav-link" data-kind="stores">Stores</button></li>
+    <li class="nav-item"><button class="nav-link" data-kind="departments">Departments</button></li>
+    <li class="nav-item"><button class="nav-link" data-kind="categories">Categories</button></li>
+    <li class="nav-item"><button class="nav-link" data-kind="units">Units</button></li>
+    <li class="nav-item"><button class="nav-link" data-kind="material-categories">Material Categories</button></li>
+    <li class="nav-item"><button class="nav-link" data-kind="activity-types">Activity Types</button></li>
+    <li class="nav-item"><button class="nav-link" data-kind="campaigns">Campaigns</button></li>
+    <li class="nav-item"><button class="nav-link" data-kind="elements">Elements</button></li>
+  </ul>
+
+  <div class="d-flex justify-content-end mb-2">
+    <button class="btn btn-red btn-sm" id="addBtn"><i class="fa-solid fa-plus me-1"></i>Add</button>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-hover w-100" id="masterTable"><thead></thead></table>
+  </div>
+</div>
+
+<style>
+  #masterTabs .nav-link { border-radius: 999px; color: var(--ink-soft); padding: 5px 14px; }
+  #masterTabs .nav-link.active { background: var(--sp-red); color: #fff; }
+</style>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let kind = "regions", table = null, REGIONS = [];
+const LABELS = {
+  "regions":"Region","stores":"Store","departments":"Department","categories":"Category",
+  "units":"Unit","material-categories":"Material Category","activity-types":"Activity Type",
+  "campaigns":"Campaign","elements":"Element"
+};
+
+function actions(r) {
+  return `<div class="row-actions">
+    <button class="abtn" data-edit="${r.id}" title="Edit"><i class="fa-solid fa-pen"></i></button>
+    <button class="abtn" data-del="${r.id}" title="Delete"><i class="fa-solid fa-trash"></i></button></div>`;
+}
+
+async function build() {
+  table?.destroy();
+  document.querySelector("#masterTable thead").innerHTML = kind === "stores"
+    ? "<tr><th>Store Name</th><th>Code</th><th>City</th><th>Region</th><th>Actions</th></tr>"
+    : kind === "regions"
+      ? "<tr><th>Name</th><th>Stores</th><th>Actions</th></tr>"
+      : "<tr><th>Name</th><th>Actions</th></tr>";
+  const url = kind === "stores" ? "/masters/api/stores/list" : `/masters/api/${kind}/list`;
+  const cols = kind === "stores"
+    ? [{ data: "name", render: esc }, { data: "code", render: esc }, { data: "city", render: esc },
+       { data: "region", render: esc }, { data: null, orderable: false, render: actions }]
+    : kind === "regions"
+      ? [{ data: "name", render: esc }, { data: "stores" }, { data: null, orderable: false, render: actions }]
+      : [{ data: "name", render: esc }, { data: null, orderable: false, render: actions }];
+  table = new DataTable("#masterTable", { ...DT_DEFAULTS, ajax: { url, dataSrc: "data" }, columns: cols });
+  if (kind === "stores") {
+    const opts = await jsonFetch("/masters/api/regions/list");
+    REGIONS = opts.data;
+  }
+}
+
+document.getElementById("masterTabs").addEventListener("click", e => {
+  const btn = e.target.closest("[data-kind]");
+  if (!btn) return;
+  document.querySelectorAll("#masterTabs .nav-link").forEach(x => x.classList.remove("active"));
+  btn.classList.add("active");
+  kind = btn.dataset.kind;
+  build();
+});
+
+async function editDialog(row) {
+  if (kind === "stores") {
+    const regionOpts = REGIONS.map(r =>
+      `<option value="${r.id}" ${row && row.region_id == r.id ? "selected" : ""}>${esc(r.name)}</option>`).join("");
+    const { value, isConfirmed } = await Swal.fire({
+      title: (row ? "Edit" : "Add") + " Store",
+      html: `<input id="swName" class="form-control mb-2" placeholder="Store name" value="${row ? esc(row.name) : ""}">
+             <input id="swCode" class="form-control mb-2" placeholder="Store code" value="${row ? esc(row.code) : ""}">
+             <input id="swCity" class="form-control mb-2" placeholder="City" value="${row ? esc(row.city) : ""}">
+             <select id="swRegion" class="form-select"><option value="">Region…</option>${regionOpts}</select>`,
+      focusConfirm: false, showCancelButton: true, confirmButtonColor: "#E30613",
+      preConfirm: () => ({ name: document.getElementById("swName").value,
+                           code: document.getElementById("swCode").value,
+                           city: document.getElementById("swCity").value,
+                           region_id: document.getElementById("swRegion").value })
+    });
+    if (!isConfirmed) return;
+    await jsonFetch("/masters/api/stores/save" + (row ? "/" + row.id : ""), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+  } else {
+    const { value, isConfirmed } = await Swal.fire({
+      title: (row ? "Edit" : "Add") + " " + LABELS[kind],
+      input: "text", inputValue: row ? row.name : "",
+      inputPlaceholder: LABELS[kind] + " name",
+      showCancelButton: true, confirmButtonColor: "#E30613",
+      inputValidator: v => v.trim() ? null : "Name is required"
+    });
+    if (!isConfirmed) return;
+    await jsonFetch(`/masters/api/${kind}/save` + (row ? "/" + row.id : ""), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: value }) });
+  }
+  toast(LABELS[kind] + " saved"); table.ajax.reload();
+}
+
+document.getElementById("addBtn").onclick = () => editDialog(null).catch(e => alertErr(e.message));
+
+document.querySelector("#masterTable").addEventListener("click", async e => {
+  const ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
+  if (ed) {
+    const row = table.rows().data().toArray().find(r => r.id == ed.dataset.edit);
+    editDialog(row).catch(er => alertErr(er.message));
+  }
+  if (del) {
+    if (!(await confirmDelete())) return;
+    const url = kind === "stores" ? "/masters/api/stores/" + del.dataset.del
+                                  : `/masters/api/${kind}/` + del.dataset.del;
+    await jsonFetch(url, { method: "DELETE" });
+    toast(LABELS[kind] + " deleted"); table.ajax.reload();
+  }
+});
+
+build();
+</script>
+{% endblock %}

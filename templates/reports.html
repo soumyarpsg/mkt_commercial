@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}Reports &amp; Backup{% endblock %}
+{% block content %}
+
+<div class="card-x fade-in">
+  <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-chart-column"></i>Generate Report</h6></div>
+  <div class="row g-2 align-items-end">
+    <div class="col-6 col-md-2">
+      <label class="form-label">Report Type</label>
+      <select id="rKind" class="form-select form-select-sm">
+        <option value="daily">Daily</option><option value="weekly">Weekly</option>
+        <option value="monthly" selected>Monthly</option>
+        <option value="vendor">Vendor-wise</option>
+        <option value="region">Region-wise</option>
+        <option value="material">Material-wise</option>
+      </select>
+    </div>
+    <div class="col-6 col-md-3 d-none" id="wrapVendor">
+      <label class="form-label">Vendor</label>
+      <select id="rVendor" class="form-select" style="width:100%"></select>
+    </div>
+    <div class="col-6 col-md-2 d-none" id="wrapRegion">
+      <label class="form-label">Region</label>
+      <select id="rRegion" class="form-select form-select-sm"></select>
+    </div>
+    <div class="col-6 col-md-2 d-none" id="wrapMaterial">
+      <label class="form-label">Material</label>
+      <input id="rMaterial" class="form-control form-control-sm" list="matList"><datalist id="matList"></datalist>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label">From (optional)</label>
+      <input id="rFrom" class="form-control form-control-sm" placeholder="DD-MM-YYYY">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label">To (optional)</label>
+      <input id="rTo" class="form-control form-control-sm" placeholder="DD-MM-YYYY">
+    </div>
+    <div class="col-12 col-md-auto d-flex gap-2">
+      <button class="btn btn-red btn-sm" id="previewBtn"><i class="fa-solid fa-eye me-1"></i>Preview</button>
+      <button class="btn btn-ghost btn-sm" data-fmt="xlsx"><i class="fa-solid fa-file-excel me-1"></i>Excel</button>
+      <button class="btn btn-ghost btn-sm" data-fmt="pdf"><i class="fa-solid fa-file-pdf me-1"></i>PDF</button>
+      <button class="btn btn-ghost btn-sm" data-fmt="csv"><i class="fa-solid fa-file-csv me-1"></i>CSV</button>
+    </div>
+  </div>
+</div>
+
+<div class="card-x mt-gap">
+  <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-table"></i><span id="previewTitle">Preview</span></h6></div>
+  <div class="table-responsive" style="max-height:480px">
+    <table class="table table-hover" id="previewTable">
+      <thead></thead><tbody><tr><td class="text-muted">Choose a report type and press Preview.</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card-x mt-gap">
+  <div class="card-head">
+    <h6 class="card-title"><i class="fa-solid fa-database"></i>Backup &amp; Restore</h6>
+    <div class="d-flex gap-2">
+      <label class="btn btn-ghost btn-sm mb-0"><i class="fa-solid fa-upload me-1"></i>Restore from file
+        <input type="file" id="restoreFile" hidden accept=".db"></label>
+      <button class="btn btn-orange btn-sm" id="backupBtn"><i class="fa-solid fa-shield-halved me-1"></i>Backup Now</button>
+    </div>
+  </div>
+  <ul class="widget-list" id="backupList"></ul>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function params() {
+  return new URLSearchParams({
+    vendor_id: $("#rVendor").val() || "", region: rRegion.value || "",
+    material: rMaterial.value || "", date_from: rFrom.value, date_to: rTo.value
+  }).toString();
+}
+
+document.getElementById("rKind").addEventListener("change", () => {
+  wrapVendor.classList.toggle("d-none", rKind.value !== "vendor");
+  wrapRegion.classList.toggle("d-none", rKind.value !== "region");
+  wrapMaterial.classList.toggle("d-none", rKind.value !== "material");
+});
+
+jsonFetch("/masters/api/options").then(o => {
+  rRegion.innerHTML = o.regions.map(r => `<option>${esc(r)}</option>`).join("");
+  document.getElementById("matList").innerHTML = o.materials.map(m => `<option value="${esc(m)}">`).join("");
+});
+$("#rVendor").select2({ placeholder: "Search vendor…", width: "100%",
+  ajax: { url: "/vendors/api/search", dataType: "json", delay: 200,
+          data: p => ({ q: p.term }), processResults: d => d } });
+
+document.getElementById("previewBtn").onclick = async () => {
+  const d = await jsonFetch(`/reports/api/preview/${rKind.value}?` + params());
+  document.getElementById("previewTitle").textContent = d.title + ` (${d.rows.length} rows)`;
+  document.querySelector("#previewTable thead").innerHTML =
+    "<tr>" + d.headers.map(h => `<th>${esc(h)}</th>`).join("") + "</tr>";
+  document.querySelector("#previewTable tbody").innerHTML = d.rows.length
+    ? d.rows.map(r => "<tr>" + r.map((c, i) =>
+        `<td class="${typeof c === "number" ? "num" : ""}">${typeof c === "number" ? inr(c) : esc(c)}</td>`).join("") + "</tr>").join("")
+    : '<tr><td class="text-muted" colspan="19">No records for this selection.</td></tr>';
+};
+
+document.querySelectorAll("[data-fmt]").forEach(btn => btn.onclick = () => {
+  window.location = `/reports/download/${rKind.value}.${btn.dataset.fmt}?` + params();
+});
+
+/* backup / restore */
+async function loadBackups() {
+  const d = await jsonFetch("/reports/backups");
+  document.getElementById("backupList").innerHTML = d.data.map(b => `
+    <li><i class="fa-solid fa-database text-muted"></i>
+      <span class="w-name">${esc(b.file)}</span>
+      <span class="w-meta">${b.size_kb} KB</span>
+      <a class="btn btn-ghost btn-sm" href="/reports/backup/download/${encodeURIComponent(b.file)}"><i class="fa-solid fa-download"></i></a>
+      <button class="btn btn-ghost btn-sm" data-restore="${esc(b.file)}"><i class="fa-solid fa-clock-rotate-left me-1"></i>Restore</button>
+    </li>`).join("") || '<li class="text-muted">No backups yet — take your first one.</li>';
+}
+document.getElementById("backupBtn").onclick = async () => {
+  const d = await jsonFetch("/reports/backup", { method: "POST" });
+  toast("Backup created: " + d.file); loadBackups();
+};
+document.getElementById("backupList").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-restore]");
+  if (!btn) return;
+  const ok = await Swal.fire({
+    title: "Restore this backup?", text: "Current data will be replaced by " + btn.dataset.restore,
+    icon: "warning", showCancelButton: true, confirmButtonColor: "#E30613",
+    confirmButtonText: "Restore" }).then(r => r.isConfirmed);
+  if (!ok) return;
+  await jsonFetch("/reports/restore", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file: btn.dataset.restore }) });
+  toast("Database restored"); setTimeout(() => location.reload(), 900);
+});
+document.getElementById("restoreFile").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const ok = await Swal.fire({
+    title: "Restore from " + file.name + "?", text: "Current data will be replaced.",
+    icon: "warning", showCancelButton: true, confirmButtonColor: "#E30613",
+    confirmButtonText: "Restore" }).then(r => r.isConfirmed);
+  if (!ok) { e.target.value = ""; return; }
+  const fd = new FormData(); fd.append("file", file);
+  await jsonFetch("/reports/restore", { method: "POST", body: fd });
+  toast("Database restored"); setTimeout(() => location.reload(), 900);
+};
+loadBackups();
+</script>
+{% endblock %}

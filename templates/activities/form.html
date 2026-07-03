@@ -1,0 +1,410 @@
+{% extends "base.html" %}
+{% set editing = activity is not none %}
+{% block title %}{{ "Edit Activity" if editing else "Post Activity" }}{% endblock %}
+{% block page_title %}{{ ("Edit " ~ activity.activity_id) if editing else "Post Activity" }}{% endblock %}
+{% block content %}
+
+<form id="activityForm" onsubmit="return false">
+<div class="card-x fade-in">
+  <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-circle-info"></i>Activity Details</h6>
+    <span id="dupWarn" class="chip chip-Urgent" style="display:none"><i class="fa-solid fa-triangle-exclamation me-1"></i>Possible duplicate</span>
+  </div>
+  <div class="row g-3">
+    <div class="col-md-4"><label class="form-label">Activity Name *</label>
+      <input class="form-control" id="aName" required></div>
+    <div class="col-md-4"><label class="form-label">Campaign Name</label>
+      <select class="form-select tagsel" id="aCampaign" data-opt="campaigns"></select></div>
+    <div class="col-md-4"><label class="form-label">Activity Type</label>
+      <select class="form-select tagsel" id="aType" data-opt="activity_types"></select></div>
+    <div class="col-md-3"><label class="form-label">Department</label>
+      <select class="form-select tagsel" id="aDept" data-opt="departments"></select></div>
+    <div class="col-md-3"><label class="form-label">Region</label>
+      <select class="form-select tagsel" id="aRegion" data-opt="regions"></select></div>
+    <div class="col-md-3"><label class="form-label">Store</label>
+      <select class="form-select tagsel" id="aStore"></select></div>
+    <div class="col-md-3"><label class="form-label">Category</label>
+      <select class="form-select tagsel" id="aCategory" data-opt="categories"></select></div>
+    <div class="col-md-2"><label class="form-label">Priority</label>
+      <select class="form-select" id="aPriority">
+        <option>Low</option><option selected>Medium</option><option>High</option><option>Urgent</option>
+      </select></div>
+    <div class="col-md-2"><label class="form-label">Budget ₹</label>
+      <input type="number" step="0.01" min="0" class="form-control" id="aBudget"></div>
+    <div class="col-md-2"><label class="form-label">Activity Posting Date</label>
+      <input class="form-control datefield" id="aPosting" placeholder="DD-MM-YYYY"></div>
+    <div class="col-md-2"><label class="form-label">Required Execution Date</label>
+      <input class="form-control datefield" id="aRequired" placeholder="DD-MM-YYYY"></div>
+    <div class="col-md-2"><label class="form-label">Commercial Approval TAT</label>
+      <input class="form-control" id="aTat" placeholder="e.g. 4 Hours / 2 Days"></div>
+    <div class="col-md-2"><label class="form-label">Execution Date</label>
+      <input class="form-control datefield" id="aExecution" placeholder="DD-MM-YYYY"></div>
+    <div class="col-12"><label class="form-label">Remarks</label>
+      <textarea class="form-control" id="aRemarks" rows="2"></textarea></div>
+  </div>
+</div>
+
+<div class="card-x mt-gap">
+  <div class="card-head">
+    <h6 class="card-title"><i class="fa-solid fa-file-invoice-dollar"></i>Quotation Structure</h6>
+    <div class="btn-group" role="group" aria-label="Quotation type">
+      <input type="radio" class="btn-check" name="qtype" id="qOverall" value="overall" checked>
+      <label class="btn btn-ghost btn-sm" for="qOverall">Overall Rate (per SQFT)</label>
+      <input type="radio" class="btn-check" name="qtype" id="qElement" value="element">
+      <label class="btn btn-ghost btn-sm" for="qElement">Element-wise Rate</label>
+    </div>
+  </div>
+  <p class="text-muted mb-0" style="font-size:12px" id="qtypeHint">
+    Overall rate: the vendor quotes one rate per SQFT for the whole job.
+  </p>
+</div>
+
+<div class="card-x mt-gap">
+  <div class="card-head">
+    <h6 class="card-title"><i class="fa-solid fa-boxes-stacked"></i>Materials</h6>
+    <button class="btn btn-orange btn-sm" id="addMaterialBtn" type="button"><i class="fa-solid fa-plus me-1"></i>Add Material</button>
+  </div>
+  <div id="materialRows"></div>
+</div>
+
+<div class="card-x mt-gap">
+  <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-cloud-arrow-up"></i>Uploads</h6></div>
+  <div class="row g-3">
+    {% for kind, label, icon in [("artwork","Artwork","fa-palette"),("po","Purchase Order","fa-file-contract"),
+        ("reference","Reference Images","fa-images"),("document","Supporting Documents","fa-folder-open"),
+        ("excel","Excel Files","fa-file-excel")] %}
+    <div class="col-md-4 col-lg">
+      <div class="dropzone" data-kind="{{ kind }}" tabindex="0">
+        <i class="fa-solid {{ icon }} d-block mb-1" style="font-size:18px"></i>
+        <strong>{{ label }}</strong><br><small>Drop files or click to browse</small>
+        <input type="file" name="files_{{ kind }}" multiple hidden>
+        <div class="dz-files"></div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="d-flex gap-2 mt-gap no-print">
+  <button class="btn btn-red px-4" id="submitBtn" type="button"><i class="fa-solid fa-paper-plane me-1"></i>Submit</button>
+  <button class="btn btn-orange" id="draftBtn" type="button"><i class="fa-solid fa-floppy-disk me-1"></i>Save Draft</button>
+  <button class="btn btn-ghost" id="resetBtn" type="button"><i class="fa-solid fa-rotate-left me-1"></i>Reset</button>
+  <span class="ms-auto text-muted align-self-center" style="font-size:11.5px" id="autosaveHint"></span>
+</div>
+</form>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const EDIT_ID = {{ activity.id if editing else "null" }};
+let OPTS = {}, matSeq = 0;
+
+const ELEMENT_SET = ["Printing","Mounting","Installation","Transportation","Design","Dismantling","Other Charges"];
+
+function tagSelect($el, values, placeholder) {
+  $el.select2({ tags: true, placeholder: placeholder || "Search or type…", allowClear: true, width: "100%",
+                data: values.map(v => ({ id: v, text: v })) });
+  $el.val(null).trigger("change");
+}
+
+function vendorSelect($el) {
+  $el.select2({
+    placeholder: "Search vendor…", allowClear: true, width: "100%",
+    ajax: { url: "/vendors/api/search", dataType: "json", delay: 200,
+            data: p => ({ q: p.term }), processResults: d => d },
+    templateResult: v => v.code
+      ? $(`<div class="vendor-hit"><div>${esc(v.code)} — ${esc(v.name)}</div><small>${esc(v.phone)}${v.phone && v.email ? " · " : ""}${esc(v.email)}</small></div>`)
+      : v.text,
+    templateSelection: v => v.name ? `${v.code} — ${v.name}` : v.text
+  });
+}
+
+/* --------------------------------------------------- material rows */
+function materialRow(data = {}) {
+  const id = ++matSeq;
+  const elementOpts = (OPTS.elements?.length ? OPTS.elements : ELEMENT_SET);
+  const html = `
+  <div class="mat-row" data-row="${id}">
+    <div class="mat-tools">
+      <button class="abtn" type="button" data-mact="dup" title="Duplicate Material"><i class="fa-solid fa-copy"></i></button>
+      <button class="abtn" type="button" data-mact="del" title="Delete Material"><i class="fa-solid fa-trash"></i></button>
+    </div>
+    <div class="row g-2">
+      <div class="col-md-3"><label class="form-label">Material Name</label>
+        <select class="form-select m-material"></select></div>
+      <div class="col-md-2 elem-col"><label class="form-label">Element</label>
+        <select class="form-select m-element"></select></div>
+      <div class="col-md-1"><label class="form-label">Length</label>
+        <input type="number" step="0.01" class="form-control m-length" value="${data.length ?? ""}"></div>
+      <div class="col-md-1"><label class="form-label">Height</label>
+        <input type="number" step="0.01" class="form-control m-height" value="${data.height ?? ""}"></div>
+      <div class="col-md-1"><label class="form-label">Width</label>
+        <input type="number" step="0.01" class="form-control m-width" value="${data.width ?? ""}"></div>
+      <div class="col-md-2"><label class="form-label">Unit</label>
+        <select class="form-select m-unit"></select></div>
+      <div class="col-md-2"><label class="form-label">Quantity</label>
+        <input type="number" step="0.01" min="0" class="form-control m-qty" value="${data.quantity ?? 1}"></div>
+      <div class="col-md-2"><label class="form-label">Paper Size</label>
+        <select class="form-select m-psize"></select></div>
+      <div class="col-md-2"><label class="form-label">Paper GSM</label>
+        <select class="form-select m-gsm"></select></div>
+      <div class="col-md-3"><label class="form-label">Vendor</label>
+        <select class="form-select m-vendor"></select></div>
+      <div class="col-md-1"><label class="form-label">Rate ₹</label>
+        <input type="number" step="0.01" min="0" class="form-control m-rate" value="${data.rate ?? ""}"></div>
+      <div class="col-md-1"><label class="form-label">Lowest ₹</label>
+        <input type="number" step="0.01" min="0" class="form-control m-lowest" value="${data.lowest_rate ?? ""}"></div>
+      <div class="col-md-1"><label class="form-label">Approved ₹</label>
+        <input type="number" step="0.01" min="0" class="form-control m-approved" value="${data.approved_rate ?? ""}"></div>
+      <div class="col-md-2"><label class="form-label">Remarks</label>
+        <input class="form-control m-remarks" value="${esc(data.remarks ?? "")}"></div>
+    </div>
+    <div class="compare-slot"></div>
+  </div>`;
+  const $row = $(html).appendTo("#materialRows");
+
+  tagSelect($row.find(".m-material"), OPTS.materials || [], "Search material…");
+  tagSelect($row.find(".m-element"), elementOpts, "Element…");
+  tagSelect($row.find(".m-unit"), OPTS.units || [], "Unit…");
+  tagSelect($row.find(".m-psize"), OPTS.paper_sizes || [], "Paper size…");
+  tagSelect($row.find(".m-gsm"), OPTS.gsm_values || [], "GSM…");
+  vendorSelect($row.find(".m-vendor"));
+
+  if (data.material_name) setTagVal($row.find(".m-material"), data.material_name);
+  if (data.element) setTagVal($row.find(".m-element"), data.element);
+  if (data.unit) setTagVal($row.find(".m-unit"), data.unit);
+  if (data.paper_size) setTagVal($row.find(".m-psize"), data.paper_size);
+  if (data.paper_gsm) setTagVal($row.find(".m-gsm"), data.paper_gsm);
+  if (data.vendor_id) {
+    const opt = new Option(`${data.vendor_name}`, data.vendor_id, true, true);
+    $row.find(".m-vendor").append(opt).trigger("change");
+  }
+
+  $row.find(".m-material, .m-vendor, .m-element").on("change", () => compareRates($row));
+  applyQType();
+  return $row;
+}
+
+function setTagVal($el, val) {
+  if (!$el.find(`option[value="${$.escapeSelector(val)}"]`).length)
+    $el.append(new Option(val, val));
+  $el.val(val).trigger("change");
+}
+
+/* lowest / 2nd / 3rd vendor comparison from rate cards */
+async function compareRates($row) {
+  const material = $row.find(".m-material").val();
+  const vendorId = $row.find(".m-vendor").val();
+  const element = $row.find(".m-element").val() || "";
+  const slot = $row.find(".compare-slot");
+  slot.empty();
+  if (!material) return;
+  const d = await jsonFetch(`/ratecards/api/compare?material=${encodeURIComponent(material)}&element=${encodeURIComponent(element)}&region=${encodeURIComponent($("#aRegion").val() || "")}&vendor_id=${vendorId || ""}`);
+  if (d.lowest_rate && !parseFloat($row.find(".m-lowest").val())) $row.find(".m-lowest").val(d.lowest_rate);
+  if (vendorId) {
+    const mr = await jsonFetch(`/ratecards/api/material-rate?material=${encodeURIComponent(material)}&vendor_id=${vendorId}`);
+    if (mr.rate && !parseFloat($row.find(".m-rate").val())) $row.find(".m-rate").val(mr.rate);
+  }
+  if (!d.rows.length) return;
+  if (d.higher_than_lowest) {
+    const rank = ["Lowest","Second lowest","Third lowest"];
+    slot.html(`<div class="compare-box warn"><i class="fa-solid fa-triangle-exclamation me-1"></i>
+      Selected vendor's rate (₹${inr(d.selected.rate)}) is higher than the lowest available rate.
+      <table>${d.rows.map((r,i)=>`<tr><td>${rank[i]} vendor</td><td>${esc(r.vendor_name)}</td><td class="num">₹${inr(r.rate)} / ${esc(r.unit)}</td></tr>`).join("")}</table></div>`);
+  } else {
+    slot.html(`<div class="compare-box ok"><i class="fa-solid fa-circle-check me-1"></i>
+      Lowest available rate for this material: ₹${inr(d.rows[0].rate)} (${esc(d.rows[0].vendor_name)}).</div>`);
+  }
+}
+
+$("#addMaterialBtn").on("click", () => materialRow());
+$("#materialRows").on("click", "[data-mact]", function () {
+  const $row = $(this).closest(".mat-row");
+  if (this.dataset.mact === "del") { $row.remove(); return; }
+  materialRow(readRow($row)); // duplicate
+});
+
+function readRow($row) {
+  return {
+    material_name: $row.find(".m-material").val() || "",
+    element: $row.find(".m-element").val() || "",
+    length: $row.find(".m-length").val(), height: $row.find(".m-height").val(),
+    width: $row.find(".m-width").val(), unit: $row.find(".m-unit").val() || "",
+    quantity: $row.find(".m-qty").val() || 1,
+    paper_size: $row.find(".m-psize").val() || "", paper_gsm: $row.find(".m-gsm").val() || "",
+    vendor_id: $row.find(".m-vendor").val() || null,
+    vendor_name: $row.find(".m-vendor option:selected").text(),
+    rate: $row.find(".m-rate").val(), lowest_rate: $row.find(".m-lowest").val(),
+    approved_rate: $row.find(".m-approved").val(), remarks: $row.find(".m-remarks").val()
+  };
+}
+
+/* quotation type toggles element column */
+function applyQType() {
+  const t = $("input[name=qtype]:checked").val();
+  $("#qtypeHint").text(t === "element"
+    ? "Element-wise rate: capture separate lines for Printing, Mounting, Installation, Transportation, Design, Dismantling and Other Charges."
+    : "Overall rate: the vendor quotes one rate per SQFT for the whole job.");
+  $(".elem-col").toggle(t === "element");
+}
+$("input[name=qtype]").on("change", applyQType);
+
+/* --------------------------------------------------- dropzones */
+document.querySelectorAll(".dropzone").forEach(dz => {
+  const input = dz.querySelector("input[type=file]");
+  const list = dz.querySelector(".dz-files");
+  const render = () => list.innerHTML = [...input.files].map(f =>
+    `<div class="dz-file"><i class="fa-solid fa-paperclip"></i>${esc(f.name)}</div>`).join("");
+  dz.addEventListener("click", e => { if (e.target !== input) input.click(); });
+  dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+  dz.addEventListener("drop", e => {
+    e.preventDefault(); dz.classList.remove("dragover");
+    const dt = new DataTransfer();
+    [...input.files, ...e.dataTransfer.files].forEach(f => dt.items.add(f));
+    input.files = dt.files; render();
+  });
+  input.addEventListener("change", render);
+});
+
+/* --------------------------------------------------- duplicate detection */
+let dupTimer;
+function checkDuplicate() {
+  clearTimeout(dupTimer);
+  dupTimer = setTimeout(async () => {
+    const name = $("#aName").val().trim();
+    if (!name) { $("#dupWarn").hide(); return; }
+    const d = await jsonFetch(`/activities/api/check-duplicate?name=${encodeURIComponent(name)}&store=${encodeURIComponent($("#aStore").val() || "")}&required_date=${encodeURIComponent($("#aRequired").val() || "")}&exclude=${EDIT_ID || ""}`);
+    $("#dupWarn").toggle(d.duplicate).attr("title", d.match ? "Matches " + d.match : "");
+  }, 350);
+}
+$("#aName, #aRequired").on("input change", checkDuplicate);
+
+/* --------------------------------------------------- autosave draft */
+const AUTOKEY = "spencers_draft_" + (EDIT_ID || "new");
+function snapshot() {
+  return JSON.stringify({
+    name: $("#aName").val(), campaign: $("#aCampaign").val(), type: $("#aType").val(),
+    dept: $("#aDept").val(), region: $("#aRegion").val(), store: $("#aStore").val(),
+    category: $("#aCategory").val(), priority: $("#aPriority").val(), budget: $("#aBudget").val(),
+    posting: $("#aPosting").val(), required: $("#aRequired").val(), execution: $("#aExecution").val(),
+    tat: $("#aTat").val(), remarks: $("#aRemarks").val(),
+    qtype: $("input[name=qtype]:checked").val(),
+    materials: $(".mat-row").map((_, r) => readRow($(r))).get()
+  });
+}
+setInterval(() => {
+  try {
+    localStorage.setItem(AUTOKEY, snapshot());
+    $("#autosaveHint").text("Draft auto-saved at " + new Date().toTimeString().slice(0, 5));
+  } catch (e) { /* storage full */ }
+}, 15000);
+
+/* --------------------------------------------------- save/submit */
+function validDate(v) { return !v || /^\d{2}-\d{2}-\d{4}$/.test(v); }
+
+async function save(mode) {
+  if (!$("#aName").val().trim()) { alertErr("Activity Name is required."); return; }
+  for (const id of ["#aPosting", "#aRequired", "#aExecution"]) {
+    if (!validDate($(id).val().trim())) { alertErr("Dates must be in DD-MM-YYYY format."); return; }
+  }
+  const fd = new FormData();
+  fd.append("mode", mode);
+  fd.append("name", $("#aName").val());
+  fd.append("campaign", $("#aCampaign").val() || "");
+  fd.append("activity_type", $("#aType").val() || "");
+  fd.append("department", $("#aDept").val() || "");
+  fd.append("region", $("#aRegion").val() || "");
+  fd.append("store", $("#aStore").val() || "");
+  fd.append("category", $("#aCategory").val() || "");
+  fd.append("priority", $("#aPriority").val());
+  fd.append("budget", $("#aBudget").val() || 0);
+  fd.append("posting_date", $("#aPosting").val());
+  fd.append("required_date", $("#aRequired").val());
+  fd.append("execution_date", $("#aExecution").val());
+  fd.append("tat", $("#aTat").val());
+  fd.append("remarks", $("#aRemarks").val());
+  fd.append("quotation_type", $("input[name=qtype]:checked").val());
+  fd.append("materials", JSON.stringify($(".mat-row").map((_, r) => readRow($(r))).get()));
+  document.querySelectorAll(".dropzone input[type=file]").forEach(inp =>
+    [...inp.files].forEach(f => fd.append(inp.name, f)));
+
+  const url = EDIT_ID ? "/activities/api/save/" + EDIT_ID : "/activities/api/save";
+  try {
+    const d = await jsonFetch(url, { method: "POST", body: fd });
+    localStorage.removeItem(AUTOKEY);
+    await Swal.fire({ icon: "success", title: mode === "draft" ? "Draft saved" : "Activity submitted",
+      text: d.activity_id, confirmButtonColor: "#E30613" });
+    window.location = "/activities/" + d.id;
+  } catch (e) { alertErr(e.message); }
+}
+$("#submitBtn").on("click", () => save("submit"));
+$("#draftBtn").on("click", () => save("draft"));
+$("#resetBtn").on("click", async () => {
+  const ok = (await Swal.fire({ title: "Reset the form?", text: "Unsaved entries will be cleared.",
+    icon: "question", showCancelButton: true, confirmButtonColor: "#F47B20" })).isConfirmed;
+  if (ok) { localStorage.removeItem(AUTOKEY); location.reload(); }
+});
+
+/* --------------------------------------------------- init */
+(async function init() {
+  OPTS = await jsonFetch("/masters/api/options");
+  tagSelect($("#aCampaign"), OPTS.campaigns);
+  tagSelect($("#aType"), OPTS.activity_types);
+  tagSelect($("#aDept"), OPTS.departments);
+  tagSelect($("#aRegion"), OPTS.regions);
+  tagSelect($("#aCategory"), OPTS.categories);
+  tagSelect($("#aStore"), OPTS.stores.map(s => s.name));
+
+  $("#aRegion").on("change", function () {
+    const region = $(this).val();
+    const names = OPTS.stores.filter(s => !region || s.region === region).map(s => s.name);
+    const current = $("#aStore").val();
+    $("#aStore").empty();
+    tagSelect($("#aStore"), names);
+    if (current && names.includes(current)) $("#aStore").val(current).trigger("change");
+    checkDuplicate();
+  });
+  $("#aStore").on("change", checkDuplicate);
+
+  const today = new Date();
+  const dd = String(today.getDate()).padStart(2,"0"), mm = String(today.getMonth()+1).padStart(2,"0");
+
+  {% if editing %}
+  const a = await jsonFetch("/activities/api/{{ activity.id }}");
+  $("#aName").val(a.name);
+  setTagVal($("#aCampaign"), a.campaign); setTagVal($("#aType"), a.activity_type);
+  setTagVal($("#aDept"), a.department); setTagVal($("#aRegion"), a.region);
+  setTagVal($("#aStore"), a.store); setTagVal($("#aCategory"), a.category);
+  $("#aPriority").val(a.priority); $("#aBudget").val(a.budget);
+  $("#aPosting").val(a.posting_date); $("#aRequired").val(a.required_date);
+  $("#aExecution").val(a.execution_date); $("#aTat").val(a.tat); $("#aRemarks").val(a.remarks);
+  $(`input[name=qtype][value=${a.quotation_type}]`).prop("checked", true);
+  (a.materials.length ? a.materials : [{}]).forEach(m => materialRow(m));
+  {% else %}
+  $("#aPosting").val(`${dd}-${mm}-${today.getFullYear()}`);
+  const saved = localStorage.getItem(AUTOKEY);
+  if (saved) {
+    const s = JSON.parse(saved);
+    if (s.name || (s.materials || []).length) {
+      const restore = (await Swal.fire({ title: "Restore auto-saved draft?",
+        text: "An unfinished form from a previous session was found.",
+        icon: "info", showCancelButton: true, confirmButtonColor: "#F47B20",
+        confirmButtonText: "Restore" })).isConfirmed;
+      if (restore) {
+        $("#aName").val(s.name); setTagVal($("#aCampaign"), s.campaign); setTagVal($("#aType"), s.type);
+        setTagVal($("#aDept"), s.dept); setTagVal($("#aRegion"), s.region); setTagVal($("#aStore"), s.store);
+        setTagVal($("#aCategory"), s.category); $("#aPriority").val(s.priority); $("#aBudget").val(s.budget);
+        $("#aPosting").val(s.posting); $("#aRequired").val(s.required); $("#aExecution").val(s.execution);
+        $("#aTat").val(s.tat); $("#aRemarks").val(s.remarks);
+        if (s.qtype) $(`input[name=qtype][value=${s.qtype}]`).prop("checked", true);
+        (s.materials || []).forEach(m => materialRow(m));
+      } else localStorage.removeItem(AUTOKEY);
+    }
+  }
+  if (!$(".mat-row").length) materialRow();
+  {% endif %}
+  applyQType();
+})();
+</script>
+{% endblock %}

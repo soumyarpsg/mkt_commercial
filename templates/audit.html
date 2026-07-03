@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Audit Trail{% endblock %}
+{% block page_title %}Audit Trail{% endblock %}
+{% block content %}
+
+<div class="card-x fade-in">
+  <div class="card-head">
+    <h6 class="card-title"><i class="fa-solid fa-clock-rotate-left"></i>Activity Log</h6>
+    <span class="text-muted" style="font-size:11.5px">Every action is recorded automatically — showing the latest 1,000 entries.</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover w-100" id="auditTable">
+      <thead><tr><th>Date</th><th>Time</th><th>Activity / Module</th><th>Action</th><th>Remarks</th></tr></thead>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+new DataTable("#auditTable", {
+  ...DT_DEFAULTS,
+  pageLength: 25,
+  ajax: { url: "/reports/api/audit", dataSrc: "data" },
+  order: [],
+  columns: [
+    { data: "date" }, { data: "time" },
+    { data: "activity", render: d => `<span class="fw-semibold" style="color:var(--sp-red)">${esc(d)}</span>` },
+    { data: "action", render: esc },
+    { data: "remarks", render: d => `<span style="font-size:11.5px">${esc(d)}</span>` }
+  ]
+});
+</script>
+{% endblock %}

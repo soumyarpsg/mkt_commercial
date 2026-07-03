@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Activity List{% endblock %}
+{% block page_title %}Activity List{% endblock %}
+{% block content %}
+
+<div class="card-x fade-in">
+  <div class="card-head">
+    <h6 class="card-title"><i class="fa-solid fa-filter"></i>Advanced Filters</h6>
+    <div class="d-flex gap-2">
+      <button class="btn btn-ghost btn-sm" id="clearFilters"><i class="fa-solid fa-eraser me-1"></i>Clear</button>
+      <a class="btn btn-red btn-sm" href="/activities/new"><i class="fa-solid fa-plus me-1"></i>Post Activity</a>
+    </div>
+  </div>
+  <div class="row g-2">
+    <div class="col-6 col-md-2"><select id="fRegion" class="form-select form-select-sm"><option value="">Region</option></select></div>
+    <div class="col-6 col-md-2"><select id="fStore" class="form-select form-select-sm"><option value="">Store</option></select></div>
+    <div class="col-6 col-md-2"><select id="fCategory" class="form-select form-select-sm"><option value="">Category</option></select></div>
+    <div class="col-6 col-md-2">
+      <select id="fStatus" class="form-select form-select-sm">
+        <option value="">Status</option>
+        <option>Pending</option><option>In Progress</option><option>Completed</option>
+        <option>Cancelled</option><option>Rescheduled</option><option>Draft</option>
+      </select>
+    </div>
+    <div class="col-6 col-md-2"><input id="fFrom" class="form-control form-control-sm" placeholder="From DD-MM-YYYY"></div>
+    <div class="col-6 col-md-2"><input id="fTo" class="form-control form-control-sm" placeholder="To DD-MM-YYYY"></div>
+  </div>
+</div>
+
+<div class="card-x mt-gap">
+  <div class="table-responsive">
+    <table class="table table-hover w-100" id="activityTable">
+      <thead><tr>
+        <th>Activity ID</th><th>Activity Name</th><th>Campaign</th>
+        <th>Posting Date</th><th>Required Date</th><th>Execution Date</th>
+        <th>Region</th><th>Store</th><th>Category</th><th>Priority</th>
+        <th>TAT</th><th class="num">Budget ₹</th><th>Status</th>
+        <th>Vendors</th><th>Vendor Codes</th><th>L1 Vendor</th><th>Approved Vendor</th>
+        <th class="num">Approved ₹</th><th class="num">Lowest ₹</th>
+        <th class="num">Difference ₹</th><th class="num">Savings ₹</th>
+        <th>Actions</th>
+      </tr></thead>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let table;
+
+function actionButtons(row) {
+  return `<div class="row-actions">
+    <a class="abtn" href="/activities/${row.id}" title="View"><i class="fa-solid fa-eye"></i></a>
+    <a class="abtn" href="/activities/${row.id}/edit" title="Edit"><i class="fa-solid fa-pen"></i></a>
+    <button class="abtn" data-act="delete" data-id="${row.id}" title="Delete"><i class="fa-solid fa-trash"></i></button>
+    <button class="abtn" data-act="duplicate" data-id="${row.id}" title="Duplicate"><i class="fa-solid fa-copy"></i></button>
+    <a class="abtn" href="/activities/${row.id}/baq" title="Download BAQ"><i class="fa-solid fa-file-excel"></i></a>
+    <a class="abtn" href="/activities/${row.id}#proofs" title="Upload Proof"><i class="fa-solid fa-camera"></i></a>
+    <a class="abtn" href="/activities/${row.id}#timeline" title="Timeline"><i class="fa-solid fa-timeline"></i></a>
+    <a class="abtn" href="/activities/${row.id}#comments" title="Comments"><i class="fa-solid fa-comments"></i></a>
+  </div>`;
+}
+
+function loadTable() {
+  const params = new URLSearchParams({
+    region: fRegion.value, store: fStore.value, category: fCategory.value,
+    status: fStatus.value, date_from: fFrom.value, date_to: fTo.value
+  });
+  if (table) { table.ajax.url("/activities/api/list?" + params).load(); return; }
+  table = new DataTable("#activityTable", {
+    ...DT_DEFAULTS,
+    ajax: { url: "/activities/api/list?" + params, dataSrc: "data" },
+    order: [[3, "desc"]],
+    scrollX: true,
+    columns: [
+      { data: "activity_id", render: (d, t, r) => `<a href="/activities/${r.id}" class="fw-semibold" style="color:var(--sp-red)">${esc(d)}</a>` },
+      { data: "name", render: esc }, { data: "campaign", render: esc },
+      { data: "posting_date" }, { data: "required_date" }, { data: "execution_date" },
+      { data: "region", render: esc }, { data: "store", render: esc }, { data: "category", render: esc },
+      { data: "priority", render: chipPriority },
+      { data: "tat", render: esc },
+      { data: "budget", className: "num", render: inr },
+      { data: "status", render: chipStatus },
+      { data: "vendor_names", render: esc }, { data: "vendor_codes", render: esc },
+      { data: "l1_vendor", render: esc }, { data: "approved_vendor", render: esc },
+      { data: "approved_rate", className: "num", render: inr },
+      { data: "lowest_rate", className: "num", render: inr },
+      { data: "difference", className: "num", render: d =>
+        `<span class="${d > 0 ? "savings-neg" : ""}">${inr(d)}</span>` },
+      { data: "savings", className: "num", render: d =>
+        `<span class="${d > 0 ? "savings-pos" : d < 0 ? "savings-neg" : ""}">${inr(d)}</span>` },
+      { data: null, orderable: false, render: (d, t, r) => actionButtons(r) },
+    ]
+  });
+}
+
+async function loadFilterOptions() {
+  const opts = await jsonFetch("/masters/api/options");
+  fRegion.innerHTML += opts.regions.map(r => `<option>${esc(r)}</option>`).join("");
+  fStore.innerHTML += opts.stores.map(s => `<option>${esc(s.name)}</option>`).join("");
+  fCategory.innerHTML += opts.categories.map(c => `<option>${esc(c)}</option>`).join("");
+}
+
+["fRegion","fStore","fCategory","fStatus"].forEach(id =>
+  document.getElementById(id).addEventListener("change", loadTable));
+["fFrom","fTo"].forEach(id =>
+  document.getElementById(id).addEventListener("change", loadTable));
+document.getElementById("clearFilters").onclick = () => {
+  ["fRegion","fStore","fCategory","fStatus","fFrom","fTo"].forEach(id => document.getElementById(id).value = "");
+  loadTable();
+};
+
+document.querySelector("#activityTable").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const id = btn.dataset.id;
+  if (btn.dataset.act === "delete") {
+    if (!(await confirmDelete("The activity, its materials, workflow and files will be removed."))) return;
+    await jsonFetch("/activities/api/" + id, { method: "DELETE" });
+    toast("Activity deleted"); table.ajax.reload();
+  }
+  if (btn.dataset.act === "duplicate") {
+    const d = await jsonFetch(`/activities/api/${id}/duplicate`, { method: "POST" });
+    toast("Duplicated as " + d.activity_id); table.ajax.reload();
+  }
+});
+
+loadFilterOptions().then(loadTable);
+</script>
+{% endblock %}

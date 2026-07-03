@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Calendar{% endblock %}
+{% block page_title %}Activity Calendar{% endblock %}
+{% block content %}
+
+<div class="card-x fade-in">
+  <div class="card-head">
+    <h6 class="card-title"><i class="fa-solid fa-calendar-days"></i><span id="calTitle"></span></h6>
+    <div class="d-flex gap-2">
+      <button class="btn btn-ghost btn-sm" id="calToday">Today</button>
+      <button class="btn btn-ghost btn-sm" id="calPrev" aria-label="Previous month"><i class="fa-solid fa-chevron-left"></i></button>
+      <button class="btn btn-ghost btn-sm" id="calNext" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button>
+    </div>
+  </div>
+  <div class="cal-grid" id="calGrid"></div>
+  <div class="mt-3 text-muted" style="font-size:11.5px">
+    Activities are shown on their <strong>required date</strong>. Click an entry to open it.
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let y = new Date().getFullYear(), m = new Date().getMonth() + 1;
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+async function load() {
+  const d = await jsonFetch(`/api/calendar?year=${y}&month=${m}`);
+  document.getElementById("calTitle").textContent = `${MONTHS[m-1]} ${y}`;
+  const first = new Date(y, m - 1, 1).getDay();
+  const days = new Date(y, m, 0).getDate();
+  const now = new Date();
+  let html = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x => `<div class="cal-dow">${x}</div>`).join("");
+  for (let i = 0; i < first; i++) html += "<div></div>";
+  for (let day = 1; day <= days; day++) {
+    const isToday = now.getFullYear() === y && now.getMonth() + 1 === m && now.getDate() === day;
+    const evs = (d.events[day] || []).map(e =>
+      `<a class="cal-ev ${esc(e.status)}" href="/activities/${e.id}" title="${esc(e.activity_id)} — ${esc(e.name)}">${esc(e.name)}</a>`).join("");
+    html += `<div class="cal-cell ${isToday ? "today" : ""}" style="min-height:104px"><span class="d">${day}</span>${evs}</div>`;
+  }
+  document.getElementById("calGrid").innerHTML = html;
+}
+document.getElementById("calPrev").onclick = () => { m--; if (m < 1) { m = 12; y--; } load(); };
+document.getElementById("calNext").onclick = () => { m++; if (m > 12) { m = 1; y++; } load(); };
+document.getElementById("calToday").onclick = () => { y = new Date().getFullYear(); m = new Date().getMonth() + 1; load(); };
+load();
+</script>
+{% endblock %}

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Materials{% endblock %}
+{% block page_title %}Material Master{% endblock %}
+{% block content %}
+
+<div class="card-x fade-in">
+  <div class="card-head">
+    <h6 class="card-title"><i class="fa-solid fa-boxes-stacked"></i>Materials</h6>
+    <div class="d-flex gap-2 flex-wrap">
+      <a class="btn btn-ghost btn-sm" href="/masters/materials/export"><i class="fa-solid fa-file-export me-1"></i>Export Excel</a>
+      <label class="btn btn-ghost btn-sm mb-0"><i class="fa-solid fa-file-import me-1"></i>Import Excel
+        <input type="file" id="importFile" hidden accept=".xlsx,.xls"></label>
+      <button class="btn btn-red btn-sm" id="addBtn"><i class="fa-solid fa-plus me-1"></i>Add Material</button>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover w-100" id="matTable">
+      <thead><tr><th>Material Name</th><th>Category</th><th>Default Unit</th><th>Actions</th></tr></thead>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let table, CATS = [], UNITS = [];
+
+table = new DataTable("#matTable", {
+  ...DT_DEFAULTS,
+  ajax: { url: "/masters/api/materials/list", dataSrc: "data" },
+  columns: [
+    { data: "name", render: esc }, { data: "category", render: esc },
+    { data: "default_unit", render: esc },
+    { data: null, orderable: false, render: r => `<div class="row-actions">
+        <button class="abtn" data-edit="${r.id}" title="Edit"><i class="fa-solid fa-pen"></i></button>
+        <button class="abtn" data-del="${r.id}" title="Delete"><i class="fa-solid fa-trash"></i></button></div>` }
+  ]
+});
+
+jsonFetch("/masters/api/options").then(o => { CATS = o.material_categories; UNITS = o.units; });
+
+async function dialog(row) {
+  const catOpts = CATS.map(c => `<option ${row && row.category === c ? "selected" : ""}>${esc(c)}</option>`).join("");
+  const unitOpts = UNITS.map(u => `<option ${row && row.default_unit === u ? "selected" : ""}>${esc(u)}</option>`).join("");
+  const { value, isConfirmed } = await Swal.fire({
+    title: (row ? "Edit" : "Add") + " Material",
+    html: `<input id="swName" class="form-control mb-2" placeholder="Material name" value="${row ? esc(row.name) : ""}">
+           <select id="swCat" class="form-select mb-2"><option value="">Category…</option>${catOpts}</select>
+           <select id="swUnit" class="form-select"><option value="">Default unit…</option>${unitOpts}</select>`,
+    focusConfirm: false, showCancelButton: true, confirmButtonColor: "#E30613",
+    preConfirm: () => ({ name: document.getElementById("swName").value,
+                         category: document.getElementById("swCat").value,
+                         default_unit: document.getElementById("swUnit").value })
+  });
+  if (!isConfirmed) return;
+  await jsonFetch("/masters/api/materials/save" + (row ? "/" + row.id : ""), {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+  toast("Material saved"); table.ajax.reload();
+}
+
+document.getElementById("addBtn").onclick = () => dialog(null).catch(e => alertErr(e.message));
+
+document.querySelector("#matTable").addEventListener("click", async e => {
+  const ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
+  if (ed) {
+    const row = table.rows().data().toArray().find(r => r.id == ed.dataset.edit);
+    dialog(row).catch(er => alertErr(er.message));
+  }
+  if (del) {
+    if (!(await confirmDelete())) return;
+    await jsonFetch("/masters/api/materials/" + del.dataset.del, { method: "DELETE" });
+    toast("Material deleted"); table.ajax.reload();
+  }
+});
+
+document.getElementById("importFile").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const fd = new FormData(); fd.append("file", file);
+  try {
+    const d = await jsonFetch("/masters/materials/import", { method: "POST", body: fd });
+    toast(`Imported: ${d.created} materials added`); table.ajax.reload();
+  } catch (err) { alertErr(err.message); }
+  e.target.value = "";
+};
+</script>
+{% endblock %}

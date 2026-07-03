@@ -1,0 +1,319 @@
+{% extends "base.html" %}
+{% block title %}{{ a.activity_id }}{% endblock %}
+{% block page_title %}Activity Details{% endblock %}
+{% block content %}
+
+<div class="card-x fade-in">
+  <div class="d-flex flex-wrap align-items-center gap-3">
+    <div>
+      <div class="d-flex align-items-center gap-2">
+        <h5 class="mb-0 fw-semibold">{{ a.name }}</h5>
+        <span class="chip chip-{{ a.status.replace(' ', '') }}">{{ a.status }}</span>
+        <span class="chip chip-{{ a.priority }}">{{ a.priority }}</span>
+      </div>
+      <div class="text-muted mt-1" style="font-size:12.5px">
+        <span class="fw-semibold" style="color:var(--sp-red)">{{ a.activity_id }}</span>
+        {% if a.campaign %} · {{ a.campaign }}{% endif %}
+        {% if a.store %} · {{ a.store }}{% endif %}{% if a.region %} ({{ a.region }}){% endif %}
+      </div>
+    </div>
+    <div class="ms-auto d-flex flex-wrap gap-2 no-print">
+      <a class="btn btn-ghost btn-sm" href="/activities/{{ a.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Edit</a>
+      <button class="btn btn-ghost btn-sm" id="btnDuplicate"><i class="fa-solid fa-copy me-1"></i>Duplicate</button>
+      <a class="btn btn-ghost btn-sm" href="/activities/{{ a.id }}/baq"><i class="fa-solid fa-file-excel me-1"></i>BAQ</a>
+      <a class="btn btn-ghost btn-sm" href="/activities/{{ a.id }}/print" target="_blank"><i class="fa-solid fa-print me-1"></i>Print</a>
+      <button class="btn btn-ghost btn-sm" id="btnReschedule"><i class="fa-solid fa-rotate me-1"></i>Reschedule</button>
+      {% if a.status != 'Cancelled' %}
+      <button class="btn btn-ghost btn-sm" id="btnCancel" style="color:var(--sp-red)"><i class="fa-solid fa-ban me-1"></i>Cancel</button>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mt-1">
+  <div class="col-lg-8">
+    <div class="card-x">
+      <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-circle-info"></i>Activity Information</h6></div>
+      <div class="row g-3" style="font-size:13px">
+        {% set info = [
+          ('Department', a.department), ('Activity Type', a.activity_type),
+          ('Category', a.category), ('Region', a.region), ('Store', a.store),
+          ('Posting Date', a.posting_date|ddmmyyyy), ('Required Date', a.required_date|ddmmyyyy),
+          ('Execution Date', a.execution_date|ddmmyyyy),
+          ('Commercial Approval TAT', a.tat), ('Budget ₹', a.budget|inr),
+          ('Quotation Type', 'Element-wise' if a.quotation_type == 'element' else 'Overall Rate'),
+          ('Current Stage', a.current_stage) ] %}
+        {% for label, val in info %}
+        <div class="col-6 col-md-4">
+          <div class="text-muted" style="font-size:11px">{{ label }}</div>
+          <div class="fw-medium">{{ val or '—' }}</div>
+        </div>
+        {% endfor %}
+        {% if a.remarks %}
+        <div class="col-12">
+          <div class="text-muted" style="font-size:11px">Remarks</div>
+          <div>{{ a.remarks }}</div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card-x mt-gap">
+      <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-boxes-stacked"></i>Materials &amp; Quotation</h6></div>
+      <div class="table-responsive">
+        <table class="table table-hover">
+          <thead><tr>
+            <th>Material</th><th>Element</th><th>L × H × W</th><th>Paper / GSM</th>
+            <th>Unit</th><th class="num">Qty</th><th>Vendor</th>
+            <th class="num">Rate ₹</th><th class="num">Lowest ₹</th><th class="num">Approved ₹</th>
+            <th class="num">Line Total ₹</th><th>Remarks</th>
+          </tr></thead>
+          <tbody>
+          {% for m in a.materials %}
+            <tr>
+              <td>{{ m.material_name }}</td><td>{{ m.element or '—' }}</td>
+              <td>{{ m.length or '—' }} × {{ m.height or '—' }} × {{ m.width or '—' }}</td>
+              <td>{{ m.paper_size or '—' }}{% if m.paper_gsm %} / {{ m.paper_gsm }}{% endif %}</td>
+              <td>{{ m.unit or '—' }}</td><td class="num">{{ m.quantity or 1 }}</td>
+              <td>{{ m.vendor.name if m.vendor else '—' }}</td>
+              <td class="num">{{ m.rate|inr }}</td><td class="num">{{ m.lowest_rate|inr }}</td>
+              <td class="num fw-semibold">{{ m.approved_rate|inr }}</td>
+              <td class="num">{{ ((m.approved_rate or 0) * (m.quantity or 1))|inr }}</td>
+              <td style="font-size:11.5px">{{ m.remarks or '' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="12" class="text-muted">No material lines added.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card-x mt-gap" id="proofs">
+      <div class="card-head">
+        <h6 class="card-title"><i class="fa-solid fa-camera"></i>Proof of Work &amp; Attachments</h6>
+        <div class="btn-group btn-group-sm no-print" role="group">
+          <button class="btn btn-ghost active" id="viewGallery">Gallery</button>
+          <button class="btn btn-ghost" id="viewTimelineFiles">Timeline</button>
+        </div>
+      </div>
+      <div class="dropzone no-print" id="proofDrop">
+        <i class="fa-solid fa-cloud-arrow-up fa-lg mb-1"></i><br>
+        Drag &amp; drop photos, videos or PDFs here, or click to select
+        <input type="file" id="proofInput" multiple hidden accept="image/*,video/*,.pdf">
+      </div>
+      <div class="gallery mt-3" id="attGallery"></div>
+      <ul class="widget-list mt-3 d-none" id="attTimeline"></ul>
+    </div>
+
+    <div class="card-x mt-gap" id="comments">
+      <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-comments"></i>Comments</h6></div>
+      <div class="d-flex gap-2 mb-3 no-print">
+        <input class="form-control" id="commentInput" placeholder="Add a comment or discussion note…">
+        <button class="btn btn-red" id="commentBtn"><i class="fa-solid fa-paper-plane"></i></button>
+      </div>
+      <div id="commentList"></div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card-x">
+      <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-scale-balanced"></i>Commercial Summary</h6></div>
+      <table class="table mb-0" style="font-size:13px">
+        <tr><td>Quoted Total</td><td class="num">₹ {{ a.quoted_total|inr }}</td></tr>
+        <tr><td>Approved Rate (Total)</td><td class="num fw-semibold">₹ {{ a.approved_total|inr }}</td></tr>
+        <tr><td>Lowest Rate (Total)</td><td class="num">₹ {{ a.lowest_total|inr }}</td></tr>
+        <tr><td>Rate Difference</td>
+            <td class="num {{ 'savings-neg' if a.rate_difference > 0 }}">₹ {{ a.rate_difference|inr }}</td></tr>
+        <tr><td>Savings</td>
+            <td class="num {{ 'savings-pos' if a.savings > 0 else ('savings-neg' if a.savings < 0) }}">₹ {{ a.savings|inr }}</td></tr>
+        <tr><td>L1 Vendor</td><td class="text-end">{{ a.l1_vendor or '—' }}</td></tr>
+        <tr><td>Vendors</td><td class="text-end" style="font-size:12px">{{ a.vendor_names|join(', ') or '—' }}</td></tr>
+      </table>
+    </div>
+
+    <div class="card-x mt-gap" id="timeline">
+      <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-timeline"></i>Workflow Timeline</h6></div>
+      <ul class="wf-list" id="wfList"></ul>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ACT_ID = {{ a.id }};
+
+/* -------- workflow timeline -------- */
+async function loadTimeline() {
+  const stages = await jsonFetch(`/activities/api/${ACT_ID}/timeline`);
+  let currentFound = false;
+  document.getElementById("wfList").innerHTML = stages.map(s => {
+    const done = s.status === "Completed";
+    const current = !done && !currentFound;
+    if (current) currentFound = true;
+    return `<li class="wf-item ${done ? "done" : current ? "current" : ""}">
+      <div class="wf-dot"><i class="fa-solid ${done ? "fa-check" : "fa-hourglass-half"}"></i></div>
+      <div class="wf-body">
+        <div class="wf-name">${esc(s.stage)}</div>
+        <div class="wf-meta">${done ? "Completed " + esc(s.completed_at) : "Pending"}</div>
+        ${s.remarks ? `<div class="wf-remarks">${esc(s.remarks)}</div>` : ""}
+      </div>
+      <div class="no-print">
+        ${done
+          ? `<button class="btn btn-ghost btn-sm" data-undo="${s.id}" title="Undo"><i class="fa-solid fa-rotate-left"></i></button>`
+          : current
+            ? `<button class="btn btn-orange btn-sm" data-complete="${s.id}">Mark Complete</button>`
+            : ""}
+      </div>
+    </li>`;
+  }).join("");
+}
+
+document.getElementById("wfList").addEventListener("click", async e => {
+  const c = e.target.closest("[data-complete]");
+  const u = e.target.closest("[data-undo]");
+  if (c) {
+    const { value: remarks, isConfirmed } = await Swal.fire({
+      title: "Mark stage complete", input: "text", inputPlaceholder: "Remarks (optional)",
+      showCancelButton: true, confirmButtonColor: "#F47B20", confirmButtonText: "Complete"
+    });
+    if (!isConfirmed) return;
+    await jsonFetch(`/activities/api/${ACT_ID}/stage/${c.dataset.complete}/complete`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ remarks: remarks || "" }) });
+    toast("Stage completed"); loadTimeline();
+  }
+  if (u) {
+    await jsonFetch(`/activities/api/${ACT_ID}/stage/${u.dataset.undo}/undo`, { method: "POST" });
+    toast("Stage reverted", "info"); loadTimeline();
+  }
+});
+
+/* -------- attachments / proofs -------- */
+const ATTACHMENTS = [
+  {% for f in a.attachments %}
+  { id: {{ f.id }}, kind: "{{ f.kind }}", filename: {{ f.filename|tojson }},
+    url: "/static/{{ f.stored_path }}", uploaded: "{{ f.uploaded_at|ddmmyyyy_hm }}" },
+  {% endfor %}
+];
+
+function isImg(n) { return /\.(png|jpe?g|gif|webp)$/i.test(n); }
+function renderAttachments() {
+  document.getElementById("attGallery").innerHTML = ATTACHMENTS.map(f => `
+    <div class="g-item">
+      <button class="g-del no-print" data-del="${f.id}" aria-label="Delete file">&times;</button>
+      <a href="${f.url}" target="_blank">
+        ${isImg(f.filename)
+          ? `<img src="${f.url}" alt="${esc(f.filename)}">`
+          : `<div class="g-doc"><i class="fa-solid ${/\.pdf$/i.test(f.filename) ? "fa-file-pdf" : /\.(mp4|mov|avi)$/i.test(f.filename) ? "fa-file-video" : "fa-file"}"></i></div>`}
+      </a>
+      <div class="g-cap" title="${esc(f.filename)}"><span class="chip" style="background:#EEF0F2;font-size:9.5px">${esc(f.kind)}</span> ${esc(f.filename)}</div>
+    </div>`).join("") || '<span class="text-muted">No files uploaded yet.</span>';
+  document.getElementById("attTimeline").innerHTML = ATTACHMENTS
+    .slice().sort((a, b) => b.uploaded.localeCompare(a.uploaded)).map(f => `
+    <li><i class="fa-solid fa-paperclip text-muted"></i>
+      <a class="w-name" href="${f.url}" target="_blank">${esc(f.filename)}</a>
+      <span class="w-meta">${esc(f.kind)} · ${esc(f.uploaded)}</span>
+      <button class="abtn no-print" data-del="${f.id}" style="border:1px solid var(--line);border-radius:8px;background:#fff;width:26px;height:26px"><i class="fa-solid fa-trash" style="font-size:10px"></i></button></li>`).join("")
+    || '<li class="text-muted">No files uploaded yet.</li>';
+}
+
+document.getElementById("viewGallery").onclick = e => {
+  e.target.classList.add("active"); viewTimelineFiles.classList.remove("active");
+  attGallery.classList.remove("d-none"); attTimeline.classList.add("d-none");
+};
+document.getElementById("viewTimelineFiles").onclick = e => {
+  e.target.classList.add("active"); viewGallery.classList.remove("active");
+  attTimeline.classList.remove("d-none"); attGallery.classList.add("d-none");
+};
+
+document.querySelector(".col-lg-8").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-del]");
+  if (!btn) return;
+  if (!(await confirmDelete("The file will be removed permanently."))) return;
+  await jsonFetch("/activities/api/attachment/" + btn.dataset.del, { method: "DELETE" });
+  const idx = ATTACHMENTS.findIndex(f => f.id == btn.dataset.del);
+  if (idx > -1) ATTACHMENTS.splice(idx, 1);
+  toast("File deleted"); renderAttachments();
+});
+
+const drop = document.getElementById("proofDrop");
+const proofInput = document.getElementById("proofInput");
+drop.onclick = () => proofInput.click();
+["dragover","dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault();
+  drop.classList.toggle("dragover", ev === "dragover");
+  if (ev === "drop") uploadProofs(e.dataTransfer.files);
+}));
+proofInput.onchange = () => uploadProofs(proofInput.files);
+
+async function uploadProofs(files) {
+  if (!files.length) return;
+  const fd = new FormData();
+  fd.append("kind", "proof");
+  [...files].forEach(f => fd.append("files", f));
+  try {
+    await jsonFetch(`/activities/api/${ACT_ID}/proofs`, { method: "POST", body: fd });
+    toast("Proof uploaded");
+    location.reload();
+  } catch (err) { alertErr(err.message); }
+}
+
+/* -------- comments -------- */
+async function loadComments() {
+  const list = await jsonFetch(`/activities/api/${ACT_ID}/comments`);
+  document.getElementById("commentList").innerHTML = list.map(c => `
+    <div class="comment">${esc(c.text)}<div class="c-time">${esc(c.created_at)}</div></div>`).join("")
+    || '<span class="text-muted">No comments yet — start the discussion.</span>';
+}
+document.getElementById("commentBtn").onclick = async () => {
+  const text = commentInput.value.trim();
+  if (!text) return;
+  await jsonFetch(`/activities/api/${ACT_ID}/comments`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }) });
+  commentInput.value = ""; loadComments();
+};
+document.getElementById("commentInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") commentBtn.click();
+});
+
+/* -------- header actions -------- */
+document.getElementById("btnDuplicate").onclick = async () => {
+  const d = await jsonFetch(`/activities/api/${ACT_ID}/duplicate`, { method: "POST" });
+  toast("Duplicated as " + d.activity_id);
+  setTimeout(() => location.href = "/activities/" + d.id, 700);
+};
+document.getElementById("btnReschedule").onclick = async () => {
+  const { value, isConfirmed } = await Swal.fire({
+    title: "Reschedule activity", input: "text",
+    inputLabel: "New required date (DD-MM-YYYY)",
+    inputPlaceholder: "DD-MM-YYYY", showCancelButton: true,
+    confirmButtonColor: "#F47B20", confirmButtonText: "Reschedule",
+    inputValidator: v => (/^\d{2}-\d{2}-\d{4}$/.test(v) ? null : "Use DD-MM-YYYY format")
+  });
+  if (!isConfirmed) return;
+  await jsonFetch(`/activities/api/${ACT_ID}/reschedule`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ required_date: value }) });
+  toast("Rescheduled"); setTimeout(() => location.reload(), 700);
+};
+document.getElementById("btnCancel")?.addEventListener("click", async () => {
+  const { value: remarks, isConfirmed } = await Swal.fire({
+    title: "Cancel this activity?", input: "text", inputPlaceholder: "Reason (optional)",
+    icon: "warning", showCancelButton: true, confirmButtonColor: "#E30613",
+    confirmButtonText: "Yes, cancel activity"
+  });
+  if (!isConfirmed) return;
+  await jsonFetch(`/activities/api/${ACT_ID}/cancel`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ remarks: remarks || "" }) });
+  toast("Activity cancelled", "info"); setTimeout(() => location.reload(), 700);
+});
+
+loadTimeline(); renderAttachments(); loadComments();
+if (location.hash) document.querySelector(location.hash)?.scrollIntoView({ behavior: "smooth" });
+</script>
+{% endblock %}

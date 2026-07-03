@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block content %}
+
+<div class="kpi-grid fade-in" id="kpiGrid"></div>
+
+<div class="chart-grid mt-gap">
+  <div class="card-x chart-card"><div class="card-head"><h6 class="card-title"><i class="fa-solid fa-chart-column"></i>Monthly Activities</h6></div><canvas id="chMonthly"></canvas></div>
+  <div class="card-x chart-card"><div class="card-head"><h6 class="card-title"><i class="fa-solid fa-map-location-dot"></i>Region-wise Activities</h6></div><canvas id="chRegion"></canvas></div>
+  <div class="card-x chart-card"><div class="card-head"><h6 class="card-title"><i class="fa-solid fa-truck-field"></i>Vendor-wise Activities</h6></div><canvas id="chVendor"></canvas></div>
+  <div class="card-x chart-card"><div class="card-head"><h6 class="card-title"><i class="fa-solid fa-boxes-stacked"></i>Material Usage</h6></div><canvas id="chMaterial"></canvas></div>
+  <div class="card-x chart-card"><div class="card-head"><h6 class="card-title"><i class="fa-solid fa-scale-balanced"></i>Cost Comparison (Approved vs Lowest)</h6></div><canvas id="chCost"></canvas></div>
+  <div class="card-x chart-card"><div class="card-head"><h6 class="card-title"><i class="fa-solid fa-stamp"></i>Commercial Approval Status</h6></div><canvas id="chCommercial"></canvas></div>
+  <div class="card-x chart-card"><div class="card-head"><h6 class="card-title"><i class="fa-solid fa-arrow-trend-up"></i>Activity Completion Trend</h6></div><canvas id="chTrend"></canvas></div>
+</div>
+
+<div class="row g-3 mt-1">
+  <div class="col-lg-4">
+    <div class="card-x h-100">
+      <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-clock"></i>Recent Activities</h6></div>
+      <ul class="widget-list" id="wRecent"></ul>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card-x h-100">
+      <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-hourglass-half"></i>Upcoming Activities</h6></div>
+      <ul class="widget-list" id="wUpcoming"></ul>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card-x h-100">
+      <div class="card-head"><h6 class="card-title" style="color:var(--sp-red)"><i class="fa-solid fa-triangle-exclamation" style="color:var(--sp-red)"></i>Delayed Activities</h6></div>
+      <ul class="widget-list" id="wDelayed"></ul>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mt-1">
+  <div class="col-lg-6">
+    <div class="card-x h-100">
+      <div class="card-head">
+        <h6 class="card-title"><i class="fa-solid fa-calendar-days"></i><span id="miniCalTitle">Calendar</span></h6>
+        <div>
+          <button class="btn btn-ghost btn-sm" id="calPrev" aria-label="Previous month"><i class="fa-solid fa-chevron-left"></i></button>
+          <button class="btn btn-ghost btn-sm" id="calNext" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button>
+        </div>
+      </div>
+      <div class="cal-grid cal-mini" id="miniCal"></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card-x h-100">
+      <div class="card-head">
+        <h6 class="card-title"><i class="fa-solid fa-note-sticky"></i>Sticky Notes</h6>
+        <button class="btn btn-orange btn-sm" id="addNoteBtn"><i class="fa-solid fa-plus me-1"></i>Add note</button>
+      </div>
+      <div class="notes-wrap" id="notesWrap"></div>
+    </div>
+  </div>
+</div>
+
+<div class="card-x mt-gap">
+  <div class="card-head"><h6 class="card-title"><i class="fa-solid fa-paperclip"></i>Recent Files</h6></div>
+  <ul class="widget-list" id="wFiles"></ul>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let charts = {};
+function mk(id, cfg) { charts[id]?.destroy(); charts[id] = new Chart(document.getElementById(id), cfg); }
+
+const KPI_DEFS = [
+  ["total","Total Activities","fa-list-check","#E30613"],
+  ["pending","Pending Activities","fa-hourglass-half","#B7791F"],
+  ["completed","Completed Activities","fa-circle-check","#1E8E4E"],
+  ["cancelled","Cancelled Activities","fa-ban","#8B9096"],
+  ["rescheduled","Rescheduled Activities","fa-rotate","#F47B20"],
+  ["pending_commercial","Pending Commercial Approval","fa-stamp","#E30613"],
+  ["pending_dept_head","Pending Dept. Head Approval","fa-user-tie","#7C3AED"],
+  ["pending_creative","Pending Creative","fa-palette","#DB2777"],
+  ["pending_quotations","Pending Quotations","fa-file-invoice","#2563EB"],
+  ["vendors","Total Vendors","fa-truck-field","#0891B2"],
+  ["materials","Total Materials","fa-boxes-stacked","#F47B20"],
+  ["ratecards","Total Rate Cards","fa-indian-rupee-sign","#1E8E4E"],
+];
+
+async function loadKpis() {
+  const d = await jsonFetch("/api/kpis");
+  document.getElementById("kpiGrid").innerHTML = KPI_DEFS.map(([k,label,icon,color]) => `
+    <div class="kpi" style="--accent:${color}">
+      <div class="kpi-icon"><i class="fa-solid ${icon}"></i></div>
+      <div class="kpi-label">${label}</div>
+      <div class="kpi-value">${d[k] ?? 0}</div>
+    </div>`).join("");
+}
+
+async function loadCharts() {
+  const d = await jsonFetch("/api/charts");
+  mk("chMonthly", { type:"bar", data:{ labels:d.monthly.labels, datasets:[{ label:"Activities", data:d.monthly.values, backgroundColor:"#E30613", borderRadius:6 }]}, options:{ plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true,ticks:{precision:0}}} }});
+  mk("chRegion", { type:"doughnut", data:{ labels:d.region.labels, datasets:[{ data:d.region.values, backgroundColor:SP_COLORS }]}, options:{ cutout:"62%" }});
+  mk("chVendor", { type:"bar", data:{ labels:d.vendor.labels, datasets:[{ label:"Activities", data:d.vendor.values, backgroundColor:"#F47B20", borderRadius:6 }]}, options:{ indexAxis:"y", plugins:{legend:{display:false}}, scales:{x:{beginAtZero:true,ticks:{precision:0}}} }});
+  mk("chMaterial", { type:"bar", data:{ labels:d.material.labels, datasets:[{ label:"Qty used", data:d.material.values, backgroundColor:"#2563EB", borderRadius:6 }]}, options:{ indexAxis:"y", plugins:{legend:{display:false}} }});
+  mk("chCost", { type:"line", data:{ labels:d.cost.labels, datasets:[
+      { label:"Approved ₹", data:d.cost.approved, borderColor:"#E30613", backgroundColor:"rgba(227,6,19,.08)", fill:true, tension:.35 },
+      { label:"Lowest ₹", data:d.cost.lowest, borderColor:"#1E8E4E", backgroundColor:"rgba(30,142,78,.08)", fill:true, tension:.35 }]}});
+  mk("chCommercial", { type:"pie", data:{ labels:d.commercial.labels, datasets:[{ data:d.commercial.values, backgroundColor:["#1E8E4E","#F47B20"] }]}});
+  mk("chTrend", { type:"line", data:{ labels:d.trend.labels, datasets:[{ label:"Completed", data:d.trend.values, borderColor:"#F47B20", backgroundColor:"rgba(244,123,32,.12)", fill:true, tension:.35 }]}, options:{ plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true,ticks:{precision:0}}} }});
+}
+
+function widgetRow(a) {
+  return `<li><a href="/activities/${a.id}" class="d-flex align-items-center gap-2 flex-grow-1" style="min-width:0">
+    <span class="w-id">${esc(a.activity_id)}</span>
+    <span class="w-name">${esc(a.name)}</span></a>
+    <span class="w-meta">${esc(a.required_date)}</span>${chipStatus(a.status)}</li>`;
+}
+
+async function loadWidgets() {
+  const d = await jsonFetch("/api/widgets");
+  const empty = t => `<li class="text-muted">${t}</li>`;
+  document.getElementById("wRecent").innerHTML = d.recent.map(widgetRow).join("") || empty("No activities yet.");
+  document.getElementById("wUpcoming").innerHTML = d.upcoming.map(widgetRow).join("") || empty("Nothing scheduled.");
+  document.getElementById("wDelayed").innerHTML = d.delayed.map(widgetRow).join("") || empty("Nothing is delayed. 🎉");
+  document.getElementById("wFiles").innerHTML = d.files.map(f => `
+    <li><i class="fa-solid fa-file-arrow-up text-muted"></i>
+      <a class="w-name" href="${f.url}" target="_blank">${esc(f.filename)}</a>
+      <span class="w-meta">${esc(f.activity)} · ${esc(f.kind)} · ${esc(f.uploaded_at)}</span></li>`).join("")
+    || empty("No files uploaded yet.");
+}
+
+/* ------- mini calendar ------- */
+let calY = new Date().getFullYear(), calM = new Date().getMonth() + 1;
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+async function loadCal() {
+  const d = await jsonFetch(`/api/calendar?year=${calY}&month=${calM}`);
+  document.getElementById("miniCalTitle").textContent = `${MONTHS[calM-1]} ${calY}`;
+  const first = new Date(calY, calM - 1, 1).getDay(); // 0=Sun
+  const days = new Date(calY, calM, 0).getDate();
+  const today = new Date();
+  let html = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d => `<div class="cal-dow">${d}</div>`).join("");
+  for (let i = 0; i < first; i++) html += "<div></div>";
+  for (let day = 1; day <= days; day++) {
+    const isToday = today.getFullYear() === calY && today.getMonth() + 1 === calM && today.getDate() === day;
+    const evs = (d.events[day] || []).slice(0, 2).map(e =>
+      `<a class="cal-ev ${esc(e.status)}" href="/activities/${e.id}" title="${esc(e.name)}">${esc(e.name)}</a>`).join("");
+    const more = (d.events[day] || []).length > 2 ? `<span class="cal-ev">+${d.events[day].length - 2} more</span>` : "";
+    html += `<div class="cal-cell ${isToday ? "today" : ""}"><span class="d">${day}</span>${evs}${more}</div>`;
+  }
+  document.getElementById("miniCal").innerHTML = html;
+}
+document.getElementById("calPrev").onclick = () => { calM--; if (calM < 1) { calM = 12; calY--; } loadCal(); };
+document.getElementById("calNext").onclick = () => { calM++; if (calM > 12) { calM = 1; calY++; } loadCal(); };
+
+/* ------- sticky notes ------- */
+async function loadNotes() {
+  const notes = await jsonFetch("/api/notes");
+  document.getElementById("notesWrap").innerHTML = notes.map(n => `
+    <div class="note ${esc(n.color)}">
+      <button class="note-del" data-id="${n.id}" aria-label="Delete note">&times;</button>
+      ${esc(n.text)}<span class="note-date">${esc(n.created_at)}</span>
+    </div>`).join("") || '<span class="text-muted">Pin quick reminders here.</span>';
+}
+document.getElementById("addNoteBtn").onclick = async () => {
+  const { value } = await Swal.fire({
+    title: "New sticky note", input: "textarea", inputPlaceholder: "Type your note…",
+    showCancelButton: true, confirmButtonColor: "#F47B20", confirmButtonText: "Pin note",
+    inputAttributes: { maxlength: 300 }
+  });
+  if (!value) return;
+  const colors = ["yellow","orange","pink","green"];
+  await jsonFetch("/api/notes", { method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ text: value, color: colors[Math.floor(Math.random()*colors.length)] }) });
+  toast("Note pinned"); loadNotes();
+};
+document.getElementById("notesWrap").addEventListener("click", async e => {
+  const btn = e.target.closest(".note-del");
+  if (!btn) return;
+  await jsonFetch("/api/notes/" + btn.dataset.id, { method: "DELETE" });
+  loadNotes();
+});
+
+function refreshAll() { loadKpis(); loadWidgets(); }
+loadKpis(); loadCharts(); loadWidgets(); loadCal(); loadNotes();
+setInterval(refreshAll, 30000); /* real-time refresh without reloading */
+</script>
+{% endblock %}

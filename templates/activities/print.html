@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ a.activity_id }} — Print Summary</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/poppins/poppins.css') }}">
+  <style>
+    body { font-family: 'Poppins', sans-serif; font-size: 12px; color: #232629; margin: 28px; }
+    .head { display: flex; align-items: center; gap: 14px; border-bottom: 3px solid #E30613; padding-bottom: 12px; margin-bottom: 18px; }
+    .mark { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg,#E30613,#F47B20); color:#fff; font-weight:700; font-size:24px; display:grid; place-items:center; }
+    h1 { font-size: 17px; margin: 0; } .sub { color:#5B6168; font-size: 11px; }
+    h2 { font-size: 13px; margin: 20px 0 8px; color:#E30613; border-bottom: 1px solid #eee; padding-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; }
+    .info td { padding: 4px 8px; vertical-align: top; }
+    .info td:first-child { color:#5B6168; width: 180px; }
+    .mats th, .mats td { border: 1px solid #ddd; padding: 5px 7px; font-size: 10.5px; text-align: left; }
+    .mats th { background: #FDECEC; color:#B7050F; }
+    .num { text-align: right; }
+    .stamp { margin-top: 34px; display: flex; justify-content: space-between; color:#5B6168; font-size: 11px; }
+    .sig { border-top: 1px solid #999; padding-top: 4px; width: 190px; text-align: center; }
+    @media print { .noprint { display:none; } }
+    .noprint { position: fixed; top: 12px; right: 12px; }
+    button { background:#E30613; color:#fff; border:0; border-radius:8px; padding:8px 16px; font: inherit; cursor: pointer; }
+  </style>
+</head>
+<body onload="window.print()">
+<div class="noprint"><button onclick="window.print()">Print</button></div>
+
+<div class="head">
+  <div class="mark">S</div>
+  <div>
+    <h1>Spencer's Retail Limited — Activity Summary</h1>
+    <div class="sub">Marketing Commercial Approval Dashboard · Generated {{ today }}</div>
+  </div>
+</div>
+
+<h2>Activity Information</h2>
+<table class="info">
+  <tr><td>Activity ID</td><td><strong>{{ a.activity_id }}</strong></td><td>Status</td><td><strong>{{ a.status }}</strong></td></tr>
+  <tr><td>Activity Name</td><td>{{ a.name }}</td><td>Priority</td><td>{{ a.priority }}</td></tr>
+  <tr><td>Campaign</td><td>{{ a.campaign or '—' }}</td><td>Category</td><td>{{ a.category or '—' }}</td></tr>
+  <tr><td>Department</td><td>{{ a.department or '—' }}</td><td>Activity Type</td><td>{{ a.activity_type or '—' }}</td></tr>
+  <tr><td>Region / Store</td><td>{{ a.region or '—' }} / {{ a.store or '—' }}</td><td>Budget</td><td>₹ {{ a.budget|inr }}</td></tr>
+  <tr><td>Posting Date</td><td>{{ a.posting_date|ddmmyyyy or '—' }}</td><td>Required Date</td><td>{{ a.required_date|ddmmyyyy or '—' }}</td></tr>
+  <tr><td>Execution Date</td><td>{{ a.execution_date|ddmmyyyy or '—' }}</td><td>Commercial Approval TAT</td><td>{{ a.tat or '—' }}</td></tr>
+  <tr><td>Remarks</td><td colspan="3">{{ a.remarks or '—' }}</td></tr>
+</table>
+
+<h2>Materials &amp; Quotation ({{ 'Element-wise' if a.quotation_type == 'element' else 'Overall Rate' }})</h2>
+<table class="mats">
+  <tr><th>Material</th><th>Element</th><th>L×H×W</th><th>Paper/GSM</th><th>Unit</th>
+      <th class="num">Qty</th><th>Vendor</th><th class="num">Rate ₹</th>
+      <th class="num">Lowest ₹</th><th class="num">Approved ₹</th><th class="num">Line Total ₹</th></tr>
+  {% for m in a.materials %}
+  <tr>
+    <td>{{ m.material_name }}</td><td>{{ m.element or '—' }}</td>
+    <td>{{ m.length or '' }}×{{ m.height or '' }}×{{ m.width or '' }}</td>
+    <td>{{ m.paper_size or '' }} {{ m.paper_gsm or '' }}</td>
+    <td>{{ m.unit or '' }}</td><td class="num">{{ m.quantity or 1 }}</td>
+    <td>{{ m.vendor.name if m.vendor else '—' }}</td>
+    <td class="num">{{ m.rate|inr }}</td><td class="num">{{ m.lowest_rate|inr }}</td>
+    <td class="num">{{ m.approved_rate|inr }}</td>
+    <td class="num">{{ ((m.approved_rate or 0) * (m.quantity or 1))|inr }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="11">No material lines.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Commercial Summary</h2>
+<table class="info">
+  <tr><td>Quoted Total</td><td>₹ {{ a.quoted_total|inr }}</td>
+      <td>Approved Total</td><td><strong>₹ {{ a.approved_total|inr }}</strong></td></tr>
+  <tr><td>Lowest Total</td><td>₹ {{ a.lowest_total|inr }}</td>
+      <td>Rate Difference / Savings</td><td>₹ {{ a.rate_difference|inr }} / ₹ {{ a.savings|inr }}</td></tr>
+  <tr><td>L1 Vendor</td><td>{{ a.l1_vendor or '—' }}</td>
+      <td>Vendors</td><td>{{ a.vendor_names|join(', ') or '—' }}</td></tr>
+</table>
+
+<h2>Workflow Status</h2>
+<table class="mats">
+  <tr><th>#</th><th>Stage</th><th>Status</th><th>Completed At</th><th>Remarks</th></tr>
+  {% for s in a.stages %}
+  <tr><td>{{ loop.index }}</td><td>{{ s.stage_name }}</td><td>{{ s.status }}</td>
+      <td>{{ s.completed_at|ddmmyyyy_hm or '—' }}</td><td>{{ s.remarks or '' }}</td></tr>
+  {% endfor %}
+</table>
+
+<div class="stamp">
+  <div class="sig">Prepared by</div>
+  <div class="sig">Commercial Approval</div>
+  <div class="sig">Department Head</div>
+</div>
+</body>
+</html>
